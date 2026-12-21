@@ -10,8 +10,9 @@ MAX_SIZE=$((5 * 1024 * 1024 * 1024)) # 5 GiB: one PUT, no multipart
 name=${INPUT_NAME:?} path=${INPUT_PATH:?}
 
 if [[ -d $path ]]; then
-  [[ -n $(find "$path" -mindepth 1 ! -type d -print -quit) ]] || die "directory $path holds no files"
-  [[ ! -e $path/$MARKER ]] || die "$path/$MARKER: that name is reserved for marking a directory upload"
+  # -H: a symlink to a directory is followed, like the -d test above.
+  [[ -n $(find -H "$path" -mindepth 1 ! -type d -print -quit) ]] || die "directory $path holds no files"
+  [[ ! -e $path/$MARKER && ! -L $path/$MARKER ]] || die "$path/$MARKER: that name is reserved for marking a directory upload"
   file=$work/artifact.zip
   touch "$work/$MARKER"
   (cd "$path" && zip -qr "$file" .) || die "could not zip $path"
@@ -20,7 +21,8 @@ elif [[ -f $path ]]; then
   base=$(basename "$path")
   [[ $base == "$name" ]] ||
     die "the file $path would come back as $name. Name the artifact '$base', or upload its directory."
-  file=$path
+  # A path starting with - would read as an option, or as stdin to stat and curl.
+  file=$path; [[ $file == -* ]] && file=./$file
 else
   die "path $path matches no file or directory"
 fi
@@ -33,7 +35,7 @@ assume_role
 broker upload "$name" "$size"
 
 mapfile -t headers < <(jq -r '.headers // {} | to_entries[] | "-H", "\(.key): \(.value)"' <<<"$response")
-transfer "$work/s3.out" -X PUT -T "$file" "${headers[@]}"
+transfer "$work/s3-error.xml" -X PUT -T "$file" "${headers[@]}"
 
 key=$(jq -r .key <<<"$response")
 echo "Saved $path as $key ($size bytes)"

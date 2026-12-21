@@ -189,6 +189,34 @@ test_upload_that_cannot_assume_the_role_says_why() {
   expect_log "::error title=upload-artifact::could not assume arn:aws:iam::111122223333:role/PowerUserPB-test-artifact: An error occurred (AccessDenied)"
 }
 
+test_upload_from_a_job_with_its_own_aws_endpoint_works() {
+  printf 'x' >app
+  AWS_ENDPOINT_URL=http://localhost:4566 INPUT_NAME=app INPUT_PATH=app run upload-artifact
+  expect_status 0
+}
+
+test_upload_of_a_symlinked_directory_sends_its_files() {
+  mkdir -p build/out && printf a >build/out/a.txt && ln -s build/out dist
+  INPUT_NAME=dist INPUT_PATH=dist run upload-artifact
+  expect_status 0 || return
+  expect_eq "$(unzip -Z1 "$FAKE_DIR/s3" | LC_ALL=C sort | tr '\n' ' ')" ".zeroae-artifact-directory a.txt "
+}
+
+test_upload_of_a_directory_holding_a_dangling_marker_link_fails() {
+  mkdir dist && printf a >dist/a.txt && ln -s nowhere dist/.zeroae-artifact-directory
+  INPUT_NAME=dist INPUT_PATH=dist run upload-artifact
+  expect_status 1 || return
+  expect_log "that name is reserved"
+}
+
+test_upload_of_a_file_named_dash_sends_the_file() {
+  printf 'dash' >./-
+  INPUT_NAME=- INPUT_PATH=- run upload-artifact </dev/null
+  expect_status 0 || return
+  expect_eq "$(output size)" 4 || return
+  expect_eq "$(cat "$FAKE_DIR/s3")" dash
+}
+
 # ---- download --------------------------------------------------------------
 
 test_download_a_file_into_the_workspace() {

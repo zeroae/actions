@@ -140,7 +140,7 @@ later steps can't use the role.
 ### Versions
 
 Use `@v1`. Each release pushes a `v1.x.y` tag, which never moves, and the
-release workflow then moves `v1` to it. A change that breaks `v1` users gets
+release workflow then moves `v1` to it if it is the highest `v1.x.y`. A change that breaks `v1` users gets
 `v2.0.0` and a new `v2` tag, and `v1` stays where it was.
 
 ## Development

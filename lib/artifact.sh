@@ -39,9 +39,9 @@ token() {
 assume_role() {
   local sts_token creds
   sts_token=$(token sts.amazonaws.com)
-  creds=$(env -u AWS_PROFILE -u AWS_DEFAULT_PROFILE aws sts assume-role-with-web-identity --region "$INPUT_REGION" \
+  creds=$(aws_call sts assume-role-with-web-identity \
     --role-arn "$INPUT_ROLE_ARN" --role-session-name "run-${GITHUB_RUN_ID:-0}" \
-    --web-identity-token "$sts_token" --query Credentials --output json 2>"$work/sts.err") ||
+    --web-identity-token "$sts_token" --query Credentials 2>"$work/sts.err") ||
     die "could not assume $INPUT_ROLE_ARN: $(tr '\n' ' ' <"$work/sts.err")"
   if ! { access_key=$(jq -er .AccessKeyId <<<"$creds") &&
     secret_key=$(jq -er .SecretAccessKey <<<"$creds") &&
@@ -50,25 +50,33 @@ assume_role() {
   fi
 }
 
-# with_role <command...>: runs the command with the artifact role's
-# credentials. Each aws call drops any profile the job set: an empty one
-# stops the CLI, and a named one could stand in for the role.
-with_role() {
-  env -u AWS_PROFILE -u AWS_DEFAULT_PROFILE \
-    AWS_ACCESS_KEY_ID="$access_key" AWS_SECRET_ACCESS_KEY="$secret_key" AWS_SESSION_TOKEN="$session_token" \
-    "$@"
+# aws_call <args...>: the AWS CLI, kept apart from the job's own AWS
+# settings: a profile (an empty one stops the CLI, a named one could stand in
+# for the role), an endpoint URL, a config file or a default output format.
+# The role's credentials, once assume_role has them, go in its environment
+# only, never exported.
+aws_call() {
+  env -u AWS_PROFILE -u AWS_DEFAULT_PROFILE -u AWS_ENDPOINT_URL -u AWS_ENDPOINT_URL_STS -u AWS_ENDPOINT_URL_LAMBDA \
+    AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
+    ${access_key:+AWS_ACCESS_KEY_ID="$access_key" AWS_SECRET_ACCESS_KEY="$secret_key" AWS_SESSION_TOKEN="$session_token"} \
+    aws --region "$INPUT_REGION" --output json "$@"
 }
+access_key=''
 
 # broker <upload|download> <name> [size]: asks the broker for a presigned
-# URL, and sets $response to its answer. A refusal ends the step with the
+# URL, and sets $url to it and $response to the broker's whole answer. A refusal ends the step with the
 # broker's message.
 broker() {
-  local op=$1 name=$2 size=${3:-null} broker_token
+  local op=$1 name=$2 broker_token
   # The broker's audience is <stack>-artifacts; its function is <stack>-artifact-broker.
   broker_token=$(token "${INPUT_FUNCTION_NAME%-artifact-broker}-artifacts")
-  jq -n --arg op "$op" --arg token "$broker_token" --arg name "$name" --argjson size "$size" \
-    '{op: $op, token: $token, name: $name} + (if $size == null then {} else {size: $size} end)' >"$work/request.json"
-  with_role aws lambda invoke --region "$INPUT_REGION" --function-name "$INPUT_FUNCTION_NAME" \
+  jq -n --arg op "$op" --arg token "$broker_token" --arg name "$name" \
+    '{op: $op, token: $token, name: $name}' >"$work/request.json"
+  if (($# > 2)); then
+    jq --argjson size "$3" '. + {size: $size}' "$work/request.json" >"$work/request.sized.json"
+    mv "$work/request.sized.json" "$work/request.json"
+  fi
+  aws_call lambda invoke --function-name "$INPUT_FUNCTION_NAME" \
     --payload "fileb://$work/request.json" "$work/response.json" >"$work/invoke.json" 2>"$work/invoke.err" ||
     die "could not invoke $INPUT_FUNCTION_NAME: $(tr '\n' ' ' <"$work/invoke.err")"
   response=$(cat "$work/response.json")
@@ -78,15 +86,15 @@ broker() {
   if jq -e '.error' <<<"$response" >/dev/null; then
     die "the artifact store refused ($(jq -r .error <<<"$response")): $(jq -r .message <<<"$response")"
   fi
-  jq -e '.url' <<<"$response" >/dev/null || die "the artifact broker gave no URL: $response"
+  url=$(jq -er '.url' <<<"$response") || die "the artifact broker gave no URL: $response"
 }
 
-# transfer <out file> <curl args...>: one S3 request to the broker's URL,
+# transfer <out file> <curl args...>: one S3 request to the URL broker set,
 # with S3's answer in <out file>. Any non-2xx ends the step, naming S3's
 # error code. -g keeps curl from reading {} or [] in a path as a glob.
 transfer() {
   local out=$1 status code; shift
-  status=$(curl -sS -g -o "$out" -w '%{http_code}' "$@" "$(jq -r .url <<<"$response")") ||
+  status=$(curl -sS -g -o "$out" -w '%{http_code}' "$@" "$url") ||
     die "could not reach S3. The artifact store works only from the CI runners: run this job on them."
   [[ $status == 2* ]] && return 0
   code=$(sed -n 's:.*<Code>\(.*\)</Code>.*:\1:p' "$out" 2>/dev/null | head -n1)

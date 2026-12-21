@@ -9,8 +9,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/artifact.sh"
 name=${INPUT_NAME:?}
 path=${INPUT_PATH:-${GITHUB_WORKSPACE:-.}}
 
+command -v unzip >/dev/null || die "download-artifact needs unzip on the runner"
 mkdir -p "$path" 2>/dev/null || die "could not create the directory $path"
-path=$(cd "$path" && pwd)
+path=$(cd "$path" && pwd) || die "could not enter the directory $path"
 
 assume_role
 broker download "$name"

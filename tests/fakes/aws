@@ -13,10 +13,18 @@ if [[ -v AWS_PROFILE && -z $AWS_PROFILE ]]; then
   echo "aws: [ERROR]: The config profile () could not be found" >&2; exit 255
 fi
 
+# A job's own endpoint or config would send the call elsewhere.
+if [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
+  echo "Could not connect to the endpoint URL: \"$AWS_ENDPOINT_URL\"" >&2; exit 255
+fi
+
 arg() { # the value after flag $1 in the call
   local flag=$1; shift
   while (($#)); do [[ $1 == "$flag" ]] && { printf '%s' "$2"; return; }; shift; done
 }
+
+# Global options may come before the command, as the real CLI allows.
+while [[ ${1:-} == --* ]]; do shift 2; done
 
 case "$1 $2" in
   "sts assume-role-with-web-identity")
