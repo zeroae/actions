@@ -55,14 +55,16 @@ assume_role() {
 # aws_call <args...>: the AWS CLI, kept apart from the job's own AWS
 # settings: a profile (an empty one stops the CLI, a named one could stand in
 # for the role), an endpoint URL, a config file, a default output format or
-# auto-prompt. The role's credentials, once assume_role has set role_env, go
-# in its environment only, never exported.
+# auto-prompt. The role's credentials, once assume_role has set role_env, are
+# exported only in a subshell that becomes aws: never to the job, and never on
+# a command line, where ps could show them.
 role_env=()
-aws_call() {
-  env -u AWS_PROFILE -u AWS_DEFAULT_PROFILE -u AWS_ENDPOINT_URL -u AWS_ENDPOINT_URL_STS -u AWS_ENDPOINT_URL_LAMBDA \
-    -u AWS_CLI_AUTO_PROMPT AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null "${role_env[@]}" \
-    aws --region "$INPUT_REGION" --output json "$@"
-}
+aws_call() (
+  unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS AWS_ENDPOINT_URL_LAMBDA AWS_CLI_AUTO_PROMPT
+  export AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null
+  if ((${#role_env[@]})); then export "${role_env[@]}"; fi
+  exec aws --region "$INPUT_REGION" --output json "$@"
+)
 
 # broker <upload|download> <name> [size]: asks the broker for a presigned
 # URL. It sets $url to the URL, for transfer, and $response to the broker's

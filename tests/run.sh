@@ -284,6 +284,15 @@ test_download_into_a_path_that_is_a_file_fails_with_an_error() {
   expect_log "::error title=download-artifact::could not create the directory app"
 }
 
+test_download_into_a_path_starting_with_a_dash() {
+  mkdir dist && printf a >dist/a.txt
+  INPUT_NAME=dist INPUT_PATH=dist run upload-artifact; expect_status 0 || return
+  INPUT_NAME=dist INPUT_PATH=-x run download-artifact
+  expect_status 0 || return
+  expect_eq "$(cat ./-x/a.txt)" a || return
+  expect_eq "$(output path)" "$GITHUB_WORKSPACE/-x"
+}
+
 # ---- runner ----------------------------------------------------------------
 
 for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
