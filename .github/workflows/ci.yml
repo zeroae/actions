@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint the scripts
+        run: shellcheck -x lib/*.sh ./*/*-artifact.sh tests/run.sh tests/fakes/*
+      - name: Run the tests
+        run: tests/run.sh
+
+  # The actions themselves, through `uses:`, with the fake aws and curl first
+  # on PATH: a round trip of a file and a directory. The store itself can't
+  # be reached from here (it serves private repos, on the CI runners, only).
+  round-trip:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the fakes first on PATH
+        run: |
+          mkdir -p "$RUNNER_TEMP/fake"
+          echo "$GITHUB_WORKSPACE/tests/fakes" >>"$GITHUB_PATH"
+          { echo "FAKE_DIR=$RUNNER_TEMP/fake"; echo "FAKE_LOG=$RUNNER_TEMP/fake/log"; } >>"$GITHUB_ENV"
+      - name: Make a directory
+        run: mkdir -p build/sub && echo a >build/a.txt && echo b >build/sub/b.txt
+      - id: up
+        uses: ./upload-artifact
+        with:
+          name: build
+          path: build
+      - name: The upload's outputs and no credentials left behind
+        run: |
+          test "${{ steps.up.outputs.key }}" = 123/456/1/build
+          test "${{ steps.up.outputs.size }}" -gt 0
+          test -z "${AWS_ACCESS_KEY_ID:-}"
+          grep -q -- '--function-name ci-runner-artifact-broker' "$FAKE_LOG"
+          grep -q -- 'audience=ci-runner-artifacts' "$FAKE_LOG"
+      - id: down
+        uses: ./download-artifact
+        with:
+          name: build
+          path: fetched
+      - name: The directory came back
+        run: |
+          diff -r build fetched
+          test "${{ steps.down.outputs.path }}" = "$GITHUB_WORKSPACE/fetched"
+          test "${{ steps.down.outputs.attempt }}" = 1

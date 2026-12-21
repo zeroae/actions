@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# A fake curl for the actions' tests. An OIDC token request answers
+# {"value": "token-for-<audience>"}. A PUT stores the body in $FAKE_DIR/s3;
+# a GET returns it. $FAKE_S3_STATUS and $FAKE_S3_BODY make S3 answer an error.
+set -euo pipefail
+{ printf 'curl'; printf ' %q' "$@"; printf '\n'; } >>"$FAKE_LOG"
+
+out='' upload='' write_out='' url='' fail=''
+while (($#)); do
+  case $1 in
+    -o) out=$2; shift ;;
+    -T) upload=$2; shift ;;
+    -w) write_out=$2; shift ;;
+    -H|-X) shift ;;
+    -f|-sSf|-fsS) fail=1 ;;
+    -*) ;;
+    *) url=$1 ;;
+  esac
+  shift
+done
+
+emit() { if [[ -n $out ]]; then cat >"$out"; else cat; fi; }
+
+if [[ $url == *audience=* ]]; then
+  printf '{"count":1,"value":"token-for-%s"}' "${url##*audience=}" | emit
+  exit 0
+fi
+
+status=${FAKE_S3_STATUS:-200}
+if [[ $status != 2* ]]; then
+  printf '%s' "${FAKE_S3_BODY:-}" | emit
+  [[ -n $fail ]] && exit 22
+elif [[ -n $upload ]]; then
+  cp "$upload" "$FAKE_DIR/s3"
+  : | emit
+else
+  emit <"$FAKE_DIR/s3"
+fi
+[[ -n $write_out ]] && printf '%s' "$status"
+exit 0

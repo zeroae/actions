@@ -1,0 +1,45 @@
+name: Download an artifact from the CI runners' artifact store
+description: >-
+  Fetches an artifact saved earlier in this workflow run by upload-artifact,
+  from the artifact store of the ZeroAE CI runners. Needs
+  `permissions: id-token: write` and a job on the CI runners.
+author: ZeroAE
+inputs:
+  name:
+    description: The artifact's name.
+    required: true
+  path:
+    description: >-
+      Where to put it: a directory is unpacked into path, a single file is
+      written to path/<name>. Defaults to the workspace.
+    default: ${{ github.workspace }}
+  role-arn:
+    description: The artifact role to assume (the stack output ArtifactRoleArn).
+    default: arn:aws:iam::733153035800:role/PowerUserPB-ci-runner-artifact
+  function-name:
+    description: >-
+      The artifact broker (the stack output ArtifactBrokerFunctionName,
+      <stack>-artifact-broker). Its token audience is <stack>-artifacts.
+    default: ci-runner-artifact-broker
+  region:
+    description: The stack's AWS region.
+    default: us-east-1
+outputs:
+  path:
+    description: The absolute path the artifact was put in.
+    value: ${{ steps.download.outputs.path }}
+  attempt:
+    description: The run attempt that saved it, at most this one.
+    value: ${{ steps.download.outputs.attempt }}
+runs:
+  using: composite
+  steps:
+    - id: download
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/download-artifact.sh"
+      env:
+        INPUT_NAME: ${{ inputs.name }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_ROLE_ARN: ${{ inputs.role-arn }}
+        INPUT_FUNCTION_NAME: ${{ inputs.function-name }}
+        INPUT_REGION: ${{ inputs.region }}
