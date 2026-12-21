@@ -3,9 +3,9 @@
 # broker, and the transfer to or from S3. Sourced by upload-artifact.sh and
 # download-artifact.sh.
 #
-# The role's credentials live in shell variables of this process only, and
-# are passed to each `aws` call in its own environment: they are never
-# exported, so nothing the job runs later inherits the artifact role.
+# The role's credentials live in a shell variable of this process, and are
+# exported only inside the subshell that becomes each `aws` call (aws_call):
+# nothing the job runs later inherits the artifact role.
 
 set -euo pipefail
 
