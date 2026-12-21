@@ -217,6 +217,16 @@ test_upload_of_a_file_named_dash_sends_the_file() {
   expect_eq "$(cat "$FAKE_DIR/s3")" dash
 }
 
+test_upload_of_paths_starting_with_a_dash_sends_them() {
+  printf 'v' >./-v && mkdir ./-x && printf a >./-x/a.txt
+  INPUT_NAME=-v INPUT_PATH=-v run upload-artifact
+  expect_status 0 || return
+  expect_eq "$(cat "$FAKE_DIR/s3")" v || return
+  INPUT_NAME=dash-dir INPUT_PATH=-x run upload-artifact
+  expect_status 0 || return
+  expect_eq "$(unzip -Z1 "$FAKE_DIR/s3" | LC_ALL=C sort | tr '\n' ' ')" ".zeroae-artifact-directory a.txt "
+}
+
 # ---- download --------------------------------------------------------------
 
 test_download_a_file_into_the_workspace() {

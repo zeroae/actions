@@ -8,6 +8,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/artifact.sh"
 
 name=${INPUT_NAME:?}
 path=${INPUT_PATH:-${GITHUB_WORKSPACE:-.}}
+# A path starting with - would read as an option, or as $OLDPWD to cd.
+if [[ $path == -* ]]; then path=./$path; fi
 
 command -v unzip >/dev/null || die "download-artifact needs unzip on the runner"
 mkdir -p "$path" 2>/dev/null || die "could not create the directory $path"

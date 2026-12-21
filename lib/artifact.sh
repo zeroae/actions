@@ -43,39 +43,39 @@ assume_role() {
     --role-arn "$INPUT_ROLE_ARN" --role-session-name "run-${GITHUB_RUN_ID:-0}" \
     --web-identity-token "$sts_token" --query Credentials 2>"$work/sts.err") ||
     die "could not assume $INPUT_ROLE_ARN: $(tr '\n' ' ' <"$work/sts.err")"
+  local access_key secret_key session_token
   if ! { access_key=$(jq -er .AccessKeyId <<<"$creds") &&
     secret_key=$(jq -er .SecretAccessKey <<<"$creds") &&
     session_token=$(jq -er .SessionToken <<<"$creds"); }; then
     die "STS gave no credentials for $INPUT_ROLE_ARN"
   fi
+  role_env=(AWS_ACCESS_KEY_ID="$access_key" AWS_SECRET_ACCESS_KEY="$secret_key" AWS_SESSION_TOKEN="$session_token")
 }
 
 # aws_call <args...>: the AWS CLI, kept apart from the job's own AWS
 # settings: a profile (an empty one stops the CLI, a named one could stand in
-# for the role), an endpoint URL, a config file or a default output format.
-# The role's credentials, once assume_role has them, go in its environment
-# only, never exported.
+# for the role), an endpoint URL, a config file, a default output format or
+# auto-prompt. The role's credentials, once assume_role has set role_env, go
+# in its environment only, never exported.
+role_env=()
 aws_call() {
   env -u AWS_PROFILE -u AWS_DEFAULT_PROFILE -u AWS_ENDPOINT_URL -u AWS_ENDPOINT_URL_STS -u AWS_ENDPOINT_URL_LAMBDA \
-    AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
-    ${access_key:+AWS_ACCESS_KEY_ID="$access_key" AWS_SECRET_ACCESS_KEY="$secret_key" AWS_SESSION_TOKEN="$session_token"} \
+    -u AWS_CLI_AUTO_PROMPT AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null "${role_env[@]}" \
     aws --region "$INPUT_REGION" --output json "$@"
 }
-access_key=''
 
 # broker <upload|download> <name> [size]: asks the broker for a presigned
-# URL, and sets $url to it and $response to the broker's whole answer. A refusal ends the step with the
+# URL. It sets $url to the URL, for transfer, and $response to the broker's
+# whole answer, for the outputs. A refusal ends the step with the
 # broker's message.
 broker() {
   local op=$1 name=$2 broker_token
   # The broker's audience is <stack>-artifacts; its function is <stack>-artifact-broker.
   broker_token=$(token "${INPUT_FUNCTION_NAME%-artifact-broker}-artifacts")
+  # Only an upload sends a size: $ARGS.positional holds it when given.
   jq -n --arg op "$op" --arg token "$broker_token" --arg name "$name" \
-    '{op: $op, token: $token, name: $name}' >"$work/request.json"
-  if (($# > 2)); then
-    jq --argjson size "$3" '. + {size: $size}' "$work/request.json" >"$work/request.sized.json"
-    mv "$work/request.sized.json" "$work/request.json"
-  fi
+    '{op: $op, token: $token, name: $name} + ($ARGS.positional | if length > 0 then {size: (.[0] | tonumber)} else {} end)' \
+    --args "${@:3}" >"$work/request.json"
   aws_call lambda invoke --function-name "$INPUT_FUNCTION_NAME" \
     --payload "fileb://$work/request.json" "$work/response.json" >"$work/invoke.json" 2>"$work/invoke.err" ||
     die "could not invoke $INPUT_FUNCTION_NAME: $(tr '\n' ' ' <"$work/invoke.err")"

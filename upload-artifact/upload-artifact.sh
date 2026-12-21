@@ -8,6 +8,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/artifact.sh"
 MAX_SIZE=$((5 * 1024 * 1024 * 1024)) # 5 GiB: one PUT, no multipart
 
 name=${INPUT_NAME:?} path=${INPUT_PATH:?}
+# A path starting with - would read as an option, or as stdin or $OLDPWD.
+if [[ $path == -* ]]; then path=./$path; fi
 
 if [[ -d $path ]]; then
   # -H: a symlink to a directory is followed, like the -d test above.
@@ -21,8 +23,7 @@ elif [[ -f $path ]]; then
   base=$(basename "$path")
   [[ $base == "$name" ]] ||
     die "the file $path would come back as $name. Name the artifact '$base', or upload its directory."
-  # A path starting with - would read as an option, or as stdin to stat and curl.
-  file=$path; [[ $file == -* ]] && file=./$file
+  file=$path
 else
   die "path $path matches no file or directory"
 fi
