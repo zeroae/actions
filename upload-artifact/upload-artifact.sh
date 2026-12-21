@@ -11,10 +11,11 @@ name=${INPUT_NAME:?} path=${INPUT_PATH:?}
 
 if [[ -d $path ]]; then
   [[ -n $(find "$path" -mindepth 1 ! -type d -print -quit) ]] || die "directory $path holds no files"
+  [[ ! -e $path/$MARKER ]] || die "$path/$MARKER: that name is reserved for marking a directory upload"
   file=$work/artifact.zip
   touch "$work/$MARKER"
   (cd "$path" && zip -qr "$file" .) || die "could not zip $path"
-  (cd "$work" && zip -q "$file" "$MARKER")
+  (cd "$work" && zip -q "$file" "$MARKER") || die "could not zip $path"
 elif [[ -f $path ]]; then
   base=$(basename "$path")
   [[ $base == "$name" ]] ||
@@ -24,16 +25,16 @@ else
   die "path $path matches no file or directory"
 fi
 
-size=$(stat -c %s "$file")
+# -L: a symlink's size is its target's, which is what curl sends.
+size=$(stat -L -c %s "$file") || die "could not read the size of $path"
 ((size <= MAX_SIZE)) || die "$path is $size bytes; the artifact store takes at most 5 GiB ($MAX_SIZE bytes)"
 
 assume_role
-# shellcheck disable=SC2016 # $token and $name are jq variables
-broker '{op: "upload", token: $token, name: $name, size: $size}' --arg name "$name" --argjson size "$size"
+broker upload "$name" "$size"
 
-mapfile -t headers < <(jq -r '.headers // {} | to_entries[] | "-H", "\(.key): \(.value)"' "$work/response.json")
-transfer -X PUT -T "$file" "${headers[@]}"
+mapfile -t headers < <(jq -r '.headers // {} | to_entries[] | "-H", "\(.key): \(.value)"' <<<"$response")
+transfer "$work/s3.out" -X PUT -T "$file" "${headers[@]}"
 
-key=$(jq -r .key "$work/response.json")
+key=$(jq -r .key <<<"$response")
 echo "Saved $path as $key ($size bytes)"
 { echo "key=$key"; echo "size=$size"; } >>"$GITHUB_OUTPUT"

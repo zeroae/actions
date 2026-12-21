@@ -9,15 +9,16 @@ store** of the ZeroAE CI runners
 ([zeroae/ci-runner](https://github.com/zeroae/ci-runner)), not in GitHub's
 artifact storage. Use them when GitHub refuses artifact uploads ("Artifact
 storage quota has been hit"). Each takes the `actions/upload-artifact` and
-`actions/download-artifact` inputs that the store supports, so switching
-means changing the `uses:` line and adding one permission.
+`actions/download-artifact` inputs that the store supports. A job already on
+the CI runners switches by changing each `uses:` line and adding
+`id-token: write` to its `permissions:`.
 
 ### Before
 
 ```yaml
 jobs:
   build:
-    runs-on: [self-hosted, ci-spot, ci-cpu-4, x64]
+    runs-on: [self-hosted, ci-spot, ci-cpu-4, x64, "ci-job-${{ github.run_id }}-${{ github.run_attempt }}-build-${{ strategy.job-index }}"]
     steps:
       - run: make dist
       - uses: actions/upload-artifact@v4
@@ -26,7 +27,7 @@ jobs:
           path: dist
   test:
     needs: build
-    runs-on: [self-hosted, ci-spot, ci-cpu-4, x64]
+    runs-on: [self-hosted, ci-spot, ci-cpu-4, x64, "ci-job-${{ github.run_id }}-${{ github.run_attempt }}-test-${{ strategy.job-index }}"]
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -39,7 +40,7 @@ jobs:
 ```yaml
 jobs:
   build:
-    runs-on: [self-hosted, ci-spot, ci-cpu-4, x64]
+    runs-on: [self-hosted, ci-spot, ci-cpu-4, x64, "ci-job-${{ github.run_id }}-${{ github.run_attempt }}-build-${{ strategy.job-index }}"]
     permissions:
       id-token: write   # the actions trade a GitHub OIDC token for AWS access
       contents: read
@@ -51,7 +52,7 @@ jobs:
           path: dist
   test:
     needs: build
-    runs-on: [self-hosted, ci-spot, ci-cpu-4, x64]
+    runs-on: [self-hosted, ci-spot, ci-cpu-4, x64, "ci-job-${{ github.run_id }}-${{ github.run_attempt }}-test-${{ strategy.job-index }}"]
     permissions:
       id-token: write
       contents: read
@@ -62,6 +63,8 @@ jobs:
           path: dist
 ```
 
+The `runs-on` labels follow the CI runners' label contract, job label
+included: see [zeroae/ci-runner](https://github.com/zeroae/ci-runner#readme).
 Setting `permissions:` on a job replaces the workflow's defaults, so list
 every permission the job needs, `contents: read` included.
 
@@ -72,7 +75,7 @@ every permission the job needs, `contents: read` included.
 | upload | `name` | Required. 1 to 128 characters of `[A-Za-z0-9._-]`, not starting with `.`. |
 | upload | `path` | Required. One file or one directory. |
 | download | `name` | Required. |
-| download | `path` | Where to put it. Defaults to the workspace. |
+| download | `path` | Where to put it. Defaults to the workspace. A single file is written to `<path>/<name>`. |
 | both | `role-arn`, `function-name`, `region` | The stack's `ArtifactRoleArn`, `ArtifactBrokerFunctionName` and region. They default to the live `ci-runner` stack. Override them only to test a stack deployed from a branch. |
 
 Upload outputs `key` (`<repository id>/<run id>/<attempt>/<name>`) and
@@ -82,6 +85,9 @@ Upload outputs `key` (`<repository id>/<run id>/<attempt>/<name>`) and
 **A directory** is zipped with the paths relative to it, and download
 unpacks it the same way into `path`: `dist/a/b.txt` comes back as
 `<path>/a/b.txt`.
+
+A directory can't hold a file named `.zeroae-artifact-directory` at its root:
+the actions use that name to mark a directory upload.
 
 **A single file** is stored as is, and download writes it to `<path>/<name>`
 without an unzip step. Because the store keeps only the name, a single file's
@@ -114,7 +120,7 @@ must `needs:` the uploading one.
 
 ### Errors
 
-Each failure ends the step with one `::error` line:
+Each failure ends the step with an `::error` line naming its cause:
 
 - The store's refusals carry the broker's code and message: `bad_name`,
   `too_large`, `exists`, `not_found`, `bad_token`, `wrong_org`,
@@ -141,7 +147,7 @@ release workflow then moves `v1` to it. A change that breaks `v1` users gets
 
 ```sh
 tests/run.sh            # every test; tests/run.sh download runs a subset
-shellcheck -x lib/*.sh */*-artifact.sh tests/run.sh tests/fakes/*
+shellcheck -x lib/*.sh ./*/*-artifact.sh tests/run.sh tests/fakes/*
 ```
 
 The tests run each action's script end to end, with a fake `aws` and `curl`

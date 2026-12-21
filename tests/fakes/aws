@@ -8,6 +8,11 @@ set -euo pipefail
   printf 'env AWS_ACCESS_KEY_ID=%s AWS_REGION=%s\n' "${AWS_ACCESS_KEY_ID:-}" "${AWS_REGION:-}"
 } >>"$FAKE_LOG"
 
+# The real CLI refuses a set but empty profile before any request.
+if [[ -v AWS_PROFILE && -z $AWS_PROFILE ]]; then
+  echo "aws: [ERROR]: The config profile () could not be found" >&2; exit 255
+fi
+
 arg() { # the value after flag $1 in the call
   local flag=$1; shift
   while (($#)); do [[ $1 == "$flag" ]] && { printf '%s' "$2"; return; }; shift; done

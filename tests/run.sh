@@ -154,6 +154,41 @@ test_upload_keeps_the_credentials_out_of_the_job() {
   ! grep -q 'ASIAFAKE\|secret\|session' <<<"$LOG$(cat "$GITHUB_OUTPUT")" || fail "credentials printed"
 }
 
+test_upload_from_a_job_with_an_empty_aws_profile_works() {
+  printf 'x' >app
+  AWS_PROFILE='' AWS_DEFAULT_PROFILE='' INPUT_NAME=app INPUT_PATH=app run upload-artifact
+  expect_status 0
+}
+
+test_upload_of_a_symlinked_file_sends_the_target() {
+  head -c 5000 /dev/zero >real && ln -s real app
+  INPUT_NAME=app INPUT_PATH=app run upload-artifact
+  expect_status 0 || return
+  expect_eq "$(output size)" 5000 || return
+  expect_eq "$(stat -c %s "$FAKE_DIR/s3")" 5000
+}
+
+test_upload_of_a_path_with_glob_characters_works() {
+  mkdir 'out{1}' && printf 'x' >'out{1}/app'
+  INPUT_NAME=app INPUT_PATH='out{1}/app' run upload-artifact
+  expect_status 0
+}
+
+test_upload_of_a_directory_holding_the_marker_name_fails() {
+  mkdir dist && printf 'x' >dist/.zeroae-artifact-directory
+  INPUT_NAME=dist INPUT_PATH=dist run upload-artifact
+  expect_status 1 || return
+  expect_log "dist/.zeroae-artifact-directory: that name is reserved"
+}
+
+test_upload_that_cannot_assume_the_role_says_why() {
+  printf 'x' >app
+  export FAKE_STS_ERROR='An error occurred (AccessDenied) when calling the AssumeRoleWithWebIdentity operation: Not authorized'
+  INPUT_NAME=app INPUT_PATH=app run upload-artifact
+  expect_status 1 || return
+  expect_log "::error title=upload-artifact::could not assume arn:aws:iam::111122223333:role/PowerUserPB-test-artifact: An error occurred (AccessDenied)"
+}
+
 # ---- download --------------------------------------------------------------
 
 test_download_a_file_into_the_workspace() {
@@ -193,12 +228,30 @@ test_download_of_a_missing_name_shows_the_refusal() {
   expect_log "::error title=download-artifact::the artifact store refused (not_found): no artifact named app in attempts 1 to 2 of this run"
 }
 
+test_download_of_a_file_over_a_directory_of_its_name_fails() {
+  printf 'x' >app
+  INPUT_NAME=app INPUT_PATH=app run upload-artifact; expect_status 0 || return
+  rm app && mkdir app
+  INPUT_NAME=app run download-artifact
+  expect_status 1 || return
+  expect_log "::error title=download-artifact::$GITHUB_WORKSPACE/app is a directory" || return
+  expect_eq "$(ls app)" ""
+}
+
+test_download_into_a_path_that_is_a_file_fails_with_an_error() {
+  printf 'x' >app
+  INPUT_NAME=app INPUT_PATH=app run upload-artifact; expect_status 0 || return
+  INPUT_NAME=app INPUT_PATH=app run download-artifact
+  expect_status 1 || return
+  expect_log "::error title=download-artifact::could not create the directory app"
+}
+
 # ---- runner ----------------------------------------------------------------
 
 for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
   [[ -n $FILTER && $t != *"$FILTER"* ]] && continue
   setup
-  if (set -e; $t) ; then echo "ok   $t"; ((passed++)); else echo "FAIL $t"; ((failed++)); fi
+  if $t; then echo "ok   $t"; ((passed++)); else echo "FAIL $t"; ((failed++)); fi
   rm -rf "$T"
 done
 echo "$passed passed, $failed failed"

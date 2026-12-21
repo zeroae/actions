@@ -5,7 +5,7 @@
 set -euo pipefail
 { printf 'curl'; printf ' %q' "$@"; printf '\n'; } >>"$FAKE_LOG"
 
-out='' upload='' write_out='' url='' fail=''
+out='' upload='' globoff='' write_out='' url='' fail=''
 while (($#)); do
   case $1 in
     -o) out=$2; shift ;;
@@ -13,11 +13,17 @@ while (($#)); do
     -w) write_out=$2; shift ;;
     -H|-X) shift ;;
     -f|-sSf|-fsS) fail=1 ;;
+    -g) globoff=1 ;;
     -*) ;;
     *) url=$1 ;;
   esac
   shift
 done
+
+# Like real curl, an upload path with {} or [] is a glob unless -g is given.
+if [[ -n $upload && -z $globoff && $upload == *[\{\[]* ]]; then
+  echo "curl: (26) Failed to open/read local data" >&2; exit 26
+fi
 
 emit() { if [[ -n $out ]]; then cat >"$out"; else cat; fi; }
 

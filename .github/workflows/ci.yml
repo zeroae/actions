@@ -21,7 +21,9 @@ jobs:
   # The actions themselves, through `uses:`, with the fake aws and curl first
   # on PATH: a round trip of a file and a directory. The store itself can't
   # be reached from here (it serves private repos, on the CI runners, only).
+  # A pull request from a fork gets no id-token permission, so it skips this.
   round-trip:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -52,8 +54,13 @@ jobs:
         with:
           name: build
           path: fetched
+      - name: Fetch it again into the default path, the workspace
+        uses: ./download-artifact
+        with:
+          name: build
       - name: The directory came back
         run: |
           diff -r build fetched
           test "${{ steps.down.outputs.path }}" = "$GITHUB_WORKSPACE/fetched"
           test "${{ steps.down.outputs.attempt }}" = 1
+          diff build/sub/b.txt sub/b.txt

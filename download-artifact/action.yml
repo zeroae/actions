@@ -11,8 +11,9 @@ inputs:
   path:
     description: >-
       Where to put it: a directory is unpacked into path, a single file is
-      written to path/<name>. Defaults to the workspace.
-    default: ${{ github.workspace }}
+      written to path/<name>. Empty means the workspace ($GITHUB_WORKSPACE,
+      which is right inside a container job too).
+    default: ""
   role-arn:
     description: The artifact role to assume (the stack output ArtifactRoleArn).
     default: arn:aws:iam::733153035800:role/PowerUserPB-ci-runner-artifact
