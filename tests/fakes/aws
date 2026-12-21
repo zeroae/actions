@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# A fake AWS CLI v2 for the actions' tests. It records each call in
+# $FAKE_LOG and answers the way the artifact broker documents
+# (zeroae/ci-runner#64): STS credentials, then a broker payload.
+set -euo pipefail
+{
+  printf 'aws'; printf ' %q' "$@"; printf '\n'
+  printf 'env AWS_ACCESS_KEY_ID=%s AWS_REGION=%s\n' "${AWS_ACCESS_KEY_ID:-}" "${AWS_REGION:-}"
+} >>"$FAKE_LOG"
+
+# The real CLI refuses a set but empty profile before any request.
+if [[ -v AWS_PROFILE && -z $AWS_PROFILE ]]; then
+  echo "aws: [ERROR]: The config profile () could not be found" >&2; exit 255
+fi
+
+# A job's own endpoint or config would send the call elsewhere.
+if [[ -n ${AWS_ENDPOINT_URL:-} ]]; then
+  echo "Could not connect to the endpoint URL: \"$AWS_ENDPOINT_URL\"" >&2; exit 255
+fi
+
+arg() { # the value after flag $1 in the call
+  local flag=$1; shift
+  while (($#)); do [[ $1 == "$flag" ]] && { printf '%s' "$2"; return; }; shift; done
+}
+
+# Global options may come before the command, as the real CLI allows.
+while [[ ${1:-} == --* ]]; do shift 2; done
+
+case "$1 $2" in
+  "sts assume-role-with-web-identity")
+    if [[ -n ${FAKE_STS_ERROR:-} ]]; then echo "$FAKE_STS_ERROR" >&2; exit 254; fi
+    jq -n '{AccessKeyId: "ASIAFAKE", SecretAccessKey: "secret", SessionToken: "session", Expiration: "2026-12-20T00:00:00Z"}'
+    ;;
+  "lambda invoke")
+    payload=$(arg --payload "$@"); payload=${payload#fileb://}
+    out=${*: -1}
+    cp "$payload" "$FAKE_DIR/request.json"
+    if [[ -n ${FAKE_BROKER_RESPONSE:-} ]]; then
+      printf '%s' "$FAKE_BROKER_RESPONSE" >"$out"
+    else
+      jq --arg attempt "${FAKE_ATTEMPT:-1}" '
+        "123/456/\($attempt)/\(.name)" as $key
+        | if .op == "upload" then
+            {url: "https://bucket.s3.amazonaws.com/\($key)?X-Amz-Signature=put",
+             headers: {"Content-Length": (.size | tostring), "If-None-Match": "*"},
+             key: $key, expires_at: "2026-12-20T00:15:00Z"}
+          else
+            {url: "https://bucket.s3.amazonaws.com/\($key)?X-Amz-Signature=get",
+             key: $key, attempt: ($attempt | tonumber), expires_at: "2026-12-20T00:15:00Z"}
+          end' "$payload" >"$out"
+    fi
+    jq -n '{StatusCode: 200, ExecutedVersion: "$LATEST"}'
+    ;;
+  *) echo "fake aws: unexpected call: $*" >&2; exit 2 ;;
+esac

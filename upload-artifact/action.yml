@@ -1,0 +1,45 @@
+name: Upload an artifact to the CI runners' artifact store
+description: >-
+  Saves one file or one directory for later jobs of this workflow run, in the
+  artifact store of the ZeroAE CI runners. Needs `permissions: id-token: write`
+  and a job on the CI runners.
+author: ZeroAE
+inputs:
+  name:
+    description: >-
+      The artifact's name: 1 to 128 characters of [A-Za-z0-9._-], not starting
+      with ".". A single file's name must be its base name.
+    required: true
+  path:
+    description: One file or one directory. A directory is zipped with its relative paths.
+    required: true
+  role-arn:
+    description: The artifact role to assume (the stack output ArtifactRoleArn).
+    default: arn:aws:iam::733153035800:role/PowerUserPB-ci-runner-artifact
+  function-name:
+    description: >-
+      The artifact broker (the stack output ArtifactBrokerFunctionName,
+      <stack>-artifact-broker). Its token audience is <stack>-artifacts.
+    default: ci-runner-artifact-broker
+  region:
+    description: The stack's AWS region.
+    default: us-east-1
+outputs:
+  key:
+    description: The artifact's key in the store, <repository id>/<run id>/<attempt>/<name>.
+    value: ${{ steps.upload.outputs.key }}
+  size:
+    description: The stored size in bytes (a directory's zip).
+    value: ${{ steps.upload.outputs.size }}
+runs:
+  using: composite
+  steps:
+    - id: upload
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/upload-artifact.sh"
+      env:
+        INPUT_NAME: ${{ inputs.name }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_ROLE_ARN: ${{ inputs.role-arn }}
+        INPUT_FUNCTION_NAME: ${{ inputs.function-name }}
+        INPUT_REGION: ${{ inputs.region }}
