@@ -27,19 +27,25 @@ setup() {
   cd "$GITHUB_WORKSPACE" || exit 1
 }
 
-# run <action>: runs the action's script; sets STATUS and LOG.
+# run <action>: runs the action's script; sets STATUS and LOG. After $LIMIT
+# seconds it is stopped, with the status 124.
 run() {
-  LOG=$(PATH="$ROOT/tests/fakes:$PATH" bash "$ROOT/$1/$1.sh" 2>&1)
+  LOG=$(PATH="$ROOT/tests/fakes:$PATH" timeout "${LIMIT:-300}" bash "$ROOT/$1/$1.sh" 2>&1)
   STATUS=$?
 }
 
 # token_server <answer...>: the job's token endpoint is now a real server that
 # gives these answers in turn, and then the last one again.
 token_server() {
+  local port='' tries=0
   python3 "$ROOT/tests/token-server.py" "$@" >"$T/requests" &
   SERVER=$!
-  until [[ -s $T/requests ]]; do sleep 0.1; done
-  ACTIONS_ID_TOKEN_REQUEST_URL="http://127.0.0.1:$(head -n1 "$T/requests")/?api-version=2.0"
+  until port=$(sed -n 's/^port //p' "$T/requests") && [[ -n $port ]]; do
+    ((++tries < 100)) || { LOG='' fail "the token server did not start"; return; }
+    sleep 0.1
+  done
+  ACTIONS_ID_TOKEN_REQUEST_URL="http://127.0.0.1:$port/?api-version=2.0"
+  export no_proxy=127.0.0.1
 }
 
 output() { sed -n "s/^$1=//p" "$GITHUB_OUTPUT"; }
@@ -144,25 +150,22 @@ test_upload_that_loses_a_race_says_so() {
   expect_log "412 PreconditionFailed): another job of this run attempt saved an artifact with this name first"
 }
 
-test_upload_asks_again_when_the_token_service_is_unavailable() {
+test_upload_asks_again_when_the_token_service_fails() {
   printf 'binary' >app
-  token_server 503 200 503 200
+  token_server 503 200 half 200 || return
   INPUT_NAME=app INPUT_PATH=app run upload-artifact
   expect_status 0 || return
   expect_eq "$(cat "$FAKE_DIR/s3")" binary || return
-  expect_eq "$(grep -c '^503' "$T/requests")" 2 || return
-  expect_eq "$(jq -r .token "$FAKE_DIR/request.json")" token-for-test-artifacts
+  expect_eq "$(jq -r .token "$FAKE_DIR/request.json")" token-for-test-artifacts || return
+  expect_eq "$(cut -d' ' -f1 "$T/requests" | tr '\n' ' ')" "port 503 200 half 200 "
 }
 
-test_upload_gives_up_within_two_minutes_when_the_token_service_stays_unavailable() {
+test_upload_gives_up_within_two_minutes_when_the_token_service_never_answers() {
   printf 'binary' >app
-  token_server 503
-  local began=$SECONDS
-  INPUT_NAME=app INPUT_PATH=app run upload-artifact
+  token_server hang || return
+  LIMIT=120 INPUT_NAME=app INPUT_PATH=app run upload-artifact
   expect_status 1 || return
-  ((SECONDS - began < 120)) || fail "it took $((SECONDS - began)) seconds" || return
-  expect_log "::error title=upload-artifact::the OIDC token request for audience sts.amazonaws.com failed" || return
-  expect_eq "$(grep -c '^503' "$T/requests")" 6
+  expect_log "::error title=upload-artifact::the OIDC token request for audience sts.amazonaws.com failed"
 }
 
 test_upload_uses_the_overridden_role_function_and_region() {

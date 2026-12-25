@@ -1,8 +1,8 @@
 """A token endpoint that gives these answers in turn, and then the last one again:
 
-python3 tests/token-server.py 503 200    a status, or "hang" for no answer at all
+python3 tests/token-server.py 503 200    a status, "hang" for no answer, "half" for half of one
 
-It prints its port, and then each request that comes in.
+It prints "port" with its port, and then each request that comes in.
 """
 
 import http.server
@@ -18,18 +18,22 @@ class Token(http.server.BaseHTTPRequestHandler):
         print(answer, self.path, flush=True)
         if answer == "hang":
             time.sleep(600)
-        self.send_response(int(answer))
-        self.end_headers()
-        if answer == "200":
+            return
+        body = b"The service is unavailable."
+        if answer in ("200", "half"):
             audience = self.path.partition("audience=")[2]
-            self.wfile.write(b'{"count":1,"value":"token-for-%s"}' % audience.encode())
-        else:
-            self.wfile.write(b"The service is unavailable.")
+            body = b'{"count":1,"value":"token-for-%s"}' % audience.encode()
+        self.send_response(200 if answer == "half" else int(answer))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body[:20] if answer == "half" else body)
+        if answer == "half":
+            time.sleep(600)
 
     def log_message(self, *args):
         pass
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Token)
-print(server.server_port, flush=True)
+print("port", server.server_port, flush=True)
 server.serve_forever()

@@ -13,7 +13,7 @@ while (($#)); do
     -o) out=$2; shift ;;
     -T) upload=$2; shift ;;
     -w) write_out=$2; shift ;;
-    -H|-X) shift ;;
+    -H|-X|--retry|--max-time|--retry-max-time) shift ;;
     -f|-sSf|-fsS) fail=1 ;;
     -g) globoff=1 ;;
     -*) ;;
@@ -30,7 +30,7 @@ fi
 emit() { if [[ -n $out ]]; then cat >"$out"; else cat; fi; }
 
 if [[ $url == http://127.0.0.1:*audience=* ]]; then
-  exec "$(type -aP curl | grep -vxF "$0" | head -n1)" "${args[@]}"
+  exec "$(type -aP curl | grep -vxF "$0" | sed -n 1p)" "${args[@]}"
 fi
 
 if [[ $url == *audience=* ]]; then

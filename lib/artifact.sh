@@ -25,17 +25,18 @@ die() {
 }
 
 # token <audience>: a GitHub OIDC token for the audience. GitHub's token
-# service answers 503 now and then, and asking twice does no harm. curl tries
-# up to six times and starts no try after a minute, so it gives up within
-# 85 seconds, also when the service never answers.
+# service answers 503 now and then, and asking twice does no harm. curl counts
+# a minute for all tries, but not the last wait of up to 16 seconds and the try
+# after it, so it gives up after 96 seconds at the latest. The answer goes to a
+# file, because curl empties that before each try.
 token() {
   if [[ -z ${ACTIONS_ID_TOKEN_REQUEST_URL:-} || -z ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-} ]]; then
     die "this job can't request an OIDC token. Add 'permissions: id-token: write' to the job (or the workflow)."
   fi
-  local body
-  body=$(curl -sSf --retry 5 --retry-connrefused --max-time 20 --retry-max-time 60 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-    "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$1") || die "the OIDC token request for audience $1 failed"
-  jq -er .value <<<"$body" || die "the OIDC token response for audience $1 has no token"
+  curl -sSf --retry 5 --retry-connrefused --max-time 20 --retry-max-time 60 -o "$work/token.json" \
+    -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+    "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$1" || die "the OIDC token request for audience $1 failed"
+  jq -er .value "$work/token.json" || die "the OIDC token response for audience $1 has no token"
 }
 
 # assume_role: trades a token for sts.amazonaws.com for the artifact role.

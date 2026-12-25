@@ -128,7 +128,8 @@ Each failure ends the step with an `::error` line naming its cause:
 - "Add 'permissions: id-token: write'" means the job can't request an OIDC
   token.
 - "the OIDC token request for audience … failed" means GitHub's token service
-  gave no token, also not when asked again for up to 85 seconds.
+  gave no token. The actions ask again after an answer such as 503, a timeout
+  or a refused connection, for at most 100 seconds.
 - "works only from the CI runners" means S3 refused the transfer with a 403
   from outside the VPC.
 
@@ -155,7 +156,8 @@ shellcheck -x lib/*.sh ./*/*-artifact.sh tests/run.sh tests/fakes/*
 
 The tests run each action's script end to end, with a fake `aws` and `curl`
 from `tests/fakes` first on `PATH`. The fakes answer the way the artifact
-broker documents. CI runs the tests on GitHub-hosted runners, along with a
+broker documents. The retry of the token request is tested with the real `curl`
+against a small server, which needs `python3`. CI runs the tests on GitHub-hosted runners, along with a
 round trip through `uses: ./upload-artifact` and `./download-artifact`. The
 real store can only be proven from a private org repo on the CI runners,
 because it serves private repos only and this repo is public.
