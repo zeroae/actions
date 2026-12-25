@@ -127,6 +127,8 @@ Each failure ends the step with an `::error` line naming its cause:
   `public_repo`.
 - "Add 'permissions: id-token: write'" means the job can't request an OIDC
   token.
+- "the OIDC token request for audience … failed" means GitHub's token service
+  gave no token, also not when asked again for up to 85 seconds.
 - "works only from the CI runners" means S3 refused the transfer with a 403
   from outside the VPC.
 

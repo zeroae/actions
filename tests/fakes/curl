@@ -2,9 +2,11 @@
 # A fake curl for the actions' tests. An OIDC token request answers
 # {"value": "token-for-<audience>"}. A PUT stores the body in $FAKE_DIR/s3;
 # a GET returns it. $FAKE_S3_STATUS and $FAKE_S3_BODY make S3 answer an error.
+# A token request to a server on this machine goes to it, through the real curl.
 set -euo pipefail
 { printf 'curl'; printf ' %q' "$@"; printf '\n'; } >>"$FAKE_LOG"
 
+args=("$@")
 out='' upload='' globoff='' write_out='' url='' fail=''
 while (($#)); do
   case $1 in
@@ -26,6 +28,10 @@ if [[ -n $upload && -z $globoff && $upload == *[\{\[]* ]]; then
 fi
 
 emit() { if [[ -n $out ]]; then cat >"$out"; else cat; fi; }
+
+if [[ $url == http://127.0.0.1:*audience=* ]]; then
+  exec "$(type -aP curl | grep -vxF "$0" | head -n1)" "${args[@]}"
+fi
 
 if [[ $url == *audience=* ]]; then
   printf '{"count":1,"value":"token-for-%s"}' "${url##*audience=}" | emit
