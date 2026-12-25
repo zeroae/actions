@@ -156,8 +156,9 @@ shellcheck -x lib/*.sh ./*/*-artifact.sh tests/run.sh tests/fakes/*
 
 The tests run each action's script end to end, with a fake `aws` and `curl`
 from `tests/fakes` first on `PATH`. The fakes answer the way the artifact
-broker documents. The retry of the token request is tested with the real `curl`
-against a small server, which needs `python3`. CI runs the tests on GitHub-hosted runners, along with a
-round trip through `uses: ./upload-artifact` and `./download-artifact`. The
-real store can only be proven from a private org repo on the CI runners,
-because it serves private repos only and this repo is public.
+broker documents. The retry of the token request is tested with the real
+`curl` against a small server, which needs `python3`. CI runs the tests on
+GitHub-hosted runners, along with a round trip through `uses:
+./upload-artifact` and `./download-artifact`. The real store can only be
+proven from a private org repo on the CI runners, because it serves private
+repos only and this repo is public.

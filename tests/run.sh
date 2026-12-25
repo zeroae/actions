@@ -23,7 +23,7 @@ setup() {
   export ACTIONS_ID_TOKEN_REQUEST_TOKEN=request-token
   export INPUT_ROLE_ARN=arn:aws:iam::111122223333:role/PowerUserPB-test-artifact
   export INPUT_FUNCTION_NAME=test-artifact-broker INPUT_REGION=eu-west-1
-  unset FAKE_BROKER_RESPONSE FAKE_STS_ERROR FAKE_S3_STATUS FAKE_S3_BODY FAKE_ATTEMPT INPUT_NAME INPUT_PATH
+  unset LIMIT FAKE_BROKER_RESPONSE FAKE_STS_ERROR FAKE_S3_STATUS FAKE_S3_BODY FAKE_ATTEMPT INPUT_NAME INPUT_PATH
   cd "$GITHUB_WORKSPACE" || exit 1
 }
 
@@ -38,7 +38,8 @@ run() {
 # gives these answers in turn, and then the last one again.
 token_server() {
   local port='' tries=0
-  python3 "$ROOT/tests/token-server.py" "$@" >"$T/requests" &
+  : >"$T/requests"
+  python3 "$ROOT/tests/token-server.py" "$@" >>"$T/requests" &
   SERVER=$!
   until port=$(sed -n 's/^port //p' "$T/requests") && [[ -n $port ]]; do
     ((++tries < 100)) || { LOG='' fail "the token server did not start"; return; }
@@ -332,7 +333,7 @@ for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
   [[ -n $FILTER && $t != *"$FILTER"* ]] && continue
   setup
   if $t; then echo "ok   $t"; ((passed++)); else echo "FAIL $t"; ((failed++)); fi
-  if [[ -n $SERVER ]]; then kill "$SERVER"; wait "$SERVER" 2>/dev/null; fi
+  if [[ -n $SERVER ]]; then kill "$SERVER" 2>/dev/null; wait "$SERVER" 2>/dev/null; fi
   rm -rf "$T"
 done
 echo "$passed passed, $failed failed"
